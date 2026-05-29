@@ -37,3 +37,10 @@ def anyio_backend():
 @pytest.fixture(scope="session")
 def starter_graph_module():
     return load_starter_graph_module()
+
+
+@pytest.fixture(scope="session")
+def react_graph_module():
+    import agent.react as module
+
+    return module

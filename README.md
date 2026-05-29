@@ -6,11 +6,9 @@
 
 | Item | Status |
 |------|--------|
-| 规划基线 | ✅ 任务 01 完成 |
-| LLM 基础设施 | ✅ `chat_model.py` 已实现 |
-| Starter graph | ✅ 已实现 |
-| ReAct 模式 | ⬜ 任务 03 待开始 |
-| Supervisor 模式 | ⬜ 任务 04 待开始 |
+| Starter graph | ✅ 已实现（`grpah.starter.py`） |
+| 共享基础设施 | ✅ `config.py`、`chat_model.py`、`shell_tool.py` |
+| ReAct 模式 | ✅ 已实现（`react.py`，见 [PRD](./docs/prd/01-react-pattern.md)） |
 | Progress | [docs/progress.md](docs/progress.md) |
 
 ## Documentation Order
@@ -19,7 +17,7 @@
 2. README.md（本文件）— 架构与运行时契约
 3. [docs/progress.md](docs/progress.md) — 任务状态与 changelog
 4. [docs/prompts/](docs/prompts/) — 可执行任务卡
-5. [docs/prd/](docs/prd/) — 设计意图与假设
+5. [docs/prd/](docs/prd/) — 设计意图（如 [ReAct PRD](./docs/prd/01-react-pattern.md)）
 6. [docs/maps/](docs/maps/) — 代码导航地图
 
 ## Architecture
@@ -28,49 +26,69 @@
 用户 / LangGraph Studio
         │
         ▼
-  langgraph.json  ──►  graph 注册（starter, react*, supervisor*）
+  langgraph.json  ──►  graph 注册（starter, react）
         │
         ▼
   src/agent/
-    ├── grpah.starter.py  # starter graph
+    ├── grpah.starter.py  # starter：单节点 LLM 对话
+    ├── react.py          # ReAct：agent ↔ tools 循环
     ├── chat_model.py     # 共享 LLM 工厂
-    ├── config.py         # Pydantic Settings ← .env
-    └── react.py …        # 后续模式（planned）
+    ├── config.py         # Settings ← .env
+    └── shell_tool.py     # run_shell（由 react 绑定）
 ```
 
-`*` 表示计划中、尚未实现的 graph。
+### ReAct 拓扑
 
-### 数据流
+```mermaid
+flowchart TB
+    subgraph react["react graph"]
+        A[agent: bind_tools + LLM] -->|tool_calls| T[tools: ToolNode]
+        T --> A
+        A -->|no tool_calls| F([END])
+    end
+    U[HumanMessage] --> A
+    F --> R[Final AIMessage]
+```
+
+### ReAct 数据流
+
+1. 用户 `HumanMessage` 进入 `agent` 节点；注入 system prompt 后调用 `bind_tools` 的 LLM。
+2. 若 `AIMessage` 含 `tool_calls` → `ToolNode` 执行 `run_shell` → 追加 `ToolMessage`。
+3. 回到 `agent` 继续推理，直至无 `tool_calls` 或达到 `REACT_MAX_ITERATIONS`（`recursion_limit`）。
+
+详见 [docs/prd/01-react-pattern.md](docs/prd/01-react-pattern.md)。
+
+### Starter 数据流
 
 1. LangGraph Server 加载 `langgraph.json` 中注册的 graph。
-2. Graph 节点通过 `get_chat_model()` / `get_settings()` 读取模型与 API 配置。
-3. 每个 graph 一个模块文件，在 `langgraph.json` 里注册不同名称。
+2. Graph 节点通过 `get_chat_model()` / `get_settings()` 读取配置。
+3. 每个模式一个 `src/agent/<name>.py` 模块，在 `langgraph.json` 注册不同名称。
 
 ## Contracts
 
 ### 配置
 
 - 环境变量契约：`.env.example` + `src/agent/config.py`
-- 加载方式：`get_settings()`（带 LRU 缓存，测试可用 `set_settings_override`）
-- LangGraph Server 通过 `langgraph.json` 的 `"env": ".env"` 注入环境变量
+- 加载方式：`get_settings()`（测试可用 `set_settings_override`）
+- ReAct：`REACT_MAX_ITERATIONS`、`REACT_SYSTEM_PROMPT`、`REACT_MODEL_NAME`
 
 ### Graph 注册
 
 | Graph ID | 模块 | 状态 |
 |----------|------|------|
 | `starter` | `src/agent/grpah.starter.py:graph` | 已实现 |
-| `react` | `src/agent/react.py:graph` | Planned（任务 03） |
-| `supervisor` | `src/agent/supervisor.py:graph` | Planned（任务 04） |
+| `react` | `src/agent/react.py:graph` | 已实现 |
 
 ### LLM
 
 - 公共入口：`from agent.chat_model import get_chat_model`
-- OpenAI 兼容接口：`OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL_NAME`
-- 默认 provider：SiliconFlow（可在 `.env` 修改）
+- OpenAI 兼容：`OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL_NAME`
 
-### 预留契约（未实现）
+### 工具
 
-`settings` 中含 RAG、Qdrant、Postgres、记忆、Gateway 等字段，供后续扩展使用。详见 [docs/prd/00-project-vision.md](docs/prd/00-project-vision.md)。
+- `from agent.shell_tool import run_shell, SHELL_TOOLS`
+- ReAct v1 仅绑定 `run_shell`
+- **安全**：`run_shell` 在宿主环境执行 shell 命令，仅用于本地开发；**勿在生产或不可信环境暴露 `react` graph**（见 PRD §7.2）
 
 ## Development Workflow
 
@@ -87,6 +105,8 @@ cp .env.example .env   # 填入 API Key
 uv run langgraph dev
 ```
 
+在 Studio 中选择 `starter` 或 `react` graph。
+
 ### 测试与检查
 
 ```bash
@@ -96,12 +116,6 @@ uv run ruff check .
 
 ### 执行任务卡
 
-1. 打开 [docs/progress.md](docs/progress.md) 确认推荐下一任务与依赖。
-2. 阅读对应 [docs/prompts/](docs/prompts/) 任务卡。
+1. 打开 [docs/progress.md](docs/progress.md) 确认推荐下一任务。
+2. 阅读对应 [docs/prompts/](docs/prompts/) 任务卡与相关 PRD。
 3. 实现 → 测试 → 更新 progress → git commit。
-
-新窗口可直接粘贴：
-
-```text
-请执行 docs/prompts/03-react-agent-pattern.md。先读取 AGENTS.md、README.md、docs/progress.md 和该任务卡，检查建议模型/reasoning 与依赖，确认后按任务卡实现、测试、更新 progress，并自动 git commit。
-```
