@@ -1,0 +1,9 @@
+{
+  "$schema": "https://langgra.ph/schema.json",
+  "dependencies": ["."],
+  "graphs": {
+    "starter": "./src/agent/grpah.starter.py:graph"
+  },
+  "env": ".env",
+  "image_distro": "wolfi"
+}
