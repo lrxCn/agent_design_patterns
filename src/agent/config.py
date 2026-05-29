@@ -65,6 +65,20 @@ class Settings(BaseSettings):
         description="Default chat model identifier on the provider.",
     )
 
+    # --- ReAct agent ---
+    REACT_MAX_ITERATIONS: int = Field(
+        default=10,
+        description="Maximum agent→tools loops before the react graph stops.",
+    )
+    REACT_SYSTEM_PROMPT: str | None = Field(
+        default=None,
+        description="Optional system prompt override for the react graph.",
+    )
+    REACT_MODEL_NAME: str | None = Field(
+        default=None,
+        description="Optional chat model for react; defaults to OPENAI_MODEL_NAME when unset.",
+    )
+
     # --- Query rewrite ---
     REWRITE_MODEL_NAME: str | None = Field(
         default=None,
@@ -351,6 +365,8 @@ class Settings(BaseSettings):
         "MEMORY_QUERY_POLISH_MODEL_NAME",
         "MEMORY_EXTRACT_MODEL_NAME",
         "RAG_SUBAGENT_TOP_K",
+        "REACT_SYSTEM_PROMPT",
+        "REACT_MODEL_NAME",
         mode="before",
     )
     @classmethod
