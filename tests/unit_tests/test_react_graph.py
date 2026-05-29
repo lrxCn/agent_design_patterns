@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -13,17 +12,13 @@ import agent.react as react_graph_module
 pytestmark = pytest.mark.anyio
 
 
-def _tool_call_message(
-    command: str,
-    *,
-    call_id: str = "call_1",
-) -> AIMessage:
+def _tool_call_message(*, call_id: str = "call_1") -> AIMessage:
     return AIMessage(
         content="",
         tool_calls=[
             {
-                "name": "run_shell",
-                "args": {"command": command},
+                "name": "increment_a",
+                "args": {},
                 "id": call_id,
                 "type": "tool_call",
             }
@@ -62,23 +57,15 @@ def _patch_chat_model(
     return llm
 
 
-def _patch_shell(
-    monkeypatch: pytest.MonkeyPatch,
-    handler: Callable[[str], str] | None = None,
-) -> list[str]:
-    commands: list[str] = []
+def _patch_increment_a(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    calls: list[int] = []
 
-    def _execute(command: str, **_: Any) -> str:
-        commands.append(command)
-        if handler is not None:
-            return handler(command)
-        return f"[mock] {command}"
+    def _increment() -> str:
+        calls.append(1)
+        return "[ok] a: 1 -> 2 (written to a.txt)"
 
-    monkeypatch.setattr(
-        "agent.shell_tool.execute_shell_command",
-        _execute,
-    )
-    return commands
+    monkeypatch.setattr("agent.a_txt_tool.increment_a_in_file", _increment)
+    return calls
 
 
 async def test_react_graph_single_turn_without_tool_calls(
@@ -105,22 +92,22 @@ async def test_react_graph_single_tool_call_then_finish(
     llm = _patch_chat_model(
         monkeypatch,
         [
-            _tool_call_message("echo hi", call_id="call_1"),
-            AIMessage(content="shell says hi"),
+            _tool_call_message(call_id="call_1"),
+            AIMessage(content="a is now 2"),
         ],
     )
-    commands = _patch_shell(monkeypatch)
+    calls = _patch_increment_a(monkeypatch)
 
     result = await react_graph_module.graph.ainvoke(
-        {"messages": [HumanMessage(content="run echo hi")]}
+        {"messages": [HumanMessage(content="increment a")]}
     )
 
-    assert commands == ["echo hi"]
+    assert calls == [1]
     assert len(llm.invocations) == 2
     assert any(isinstance(message, ToolMessage) for message in result["messages"])
     tool_messages = [m for m in result["messages"] if isinstance(m, ToolMessage)]
-    assert tool_messages[0].content == "[mock] echo hi"
-    assert result["messages"][-1].content == "shell says hi"
+    assert tool_messages[0].content == "[ok] a: 1 -> 2 (written to a.txt)"
+    assert result["messages"][-1].content == "a is now 2"
 
 
 async def test_react_graph_multi_round_tool_loop(
@@ -129,19 +116,19 @@ async def test_react_graph_multi_round_tool_loop(
     llm = _patch_chat_model(
         monkeypatch,
         [
-            _tool_call_message("echo one", call_id="call_1"),
-            _tool_call_message("echo two", call_id="call_2"),
-            AIMessage(content="both commands ran"),
+            _tool_call_message(call_id="call_1"),
+            _tool_call_message(call_id="call_2"),
+            AIMessage(content="incremented twice"),
         ],
     )
-    commands = _patch_shell(monkeypatch)
+    calls = _patch_increment_a(monkeypatch)
 
     result = await react_graph_module.graph.ainvoke(
-        {"messages": [HumanMessage(content="run two commands")]}
+        {"messages": [HumanMessage(content="increment a twice")]}
     )
 
-    assert commands == ["echo one", "echo two"]
+    assert calls == [1, 1]
     assert len(llm.invocations) == 3
     tool_messages = [m for m in result["messages"] if isinstance(m, ToolMessage)]
     assert len(tool_messages) == 2
-    assert result["messages"][-1].content == "both commands ran"
+    assert result["messages"][-1].content == "incremented twice"

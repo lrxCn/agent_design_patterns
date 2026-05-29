@@ -25,7 +25,7 @@ def _clear_settings_override() -> None:
 
 
 def test_react_settings_defaults(test_settings: Settings) -> None:
-    assert test_settings.REACT_MAX_ITERATIONS == 10
+    assert test_settings.REACT_MAX_ITERATIONS == 20
     assert test_settings.REACT_SYSTEM_PROMPT is None
     assert test_settings.REACT_MODEL_NAME is None
 

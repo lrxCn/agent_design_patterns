@@ -3,7 +3,8 @@
   "dependencies": ["."],
   "graphs": {
     "starter": "./src/agent/grpah.starter.py:graph",
-    "react": "./src/agent/react.py:graph"
+    "react": "./src/agent/react.py:graph",
+    "react_shell": "./src/agent/react_shell.py:graph"
   },
   "env": ".env",
   "image_distro": "wolfi"

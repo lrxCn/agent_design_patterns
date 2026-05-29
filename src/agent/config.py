@@ -67,7 +67,7 @@ class Settings(BaseSettings):
 
     # --- ReAct agent ---
     REACT_MAX_ITERATIONS: int = Field(
-        default=10,
+        default=20,
         description="Maximum agent→tools loops before the react graph stops.",
     )
     REACT_SYSTEM_PROMPT: str | None = Field(
